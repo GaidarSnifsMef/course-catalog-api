@@ -166,3 +166,8 @@ The "My courses" screen of student 2; numbers from `measure.py`, starting data.
 
 - **Where the handler gets the errors:** FastAPI raises `RequestValidationError`, whose `exc.errors()` returns Pydantic's list of validation error dicts (`loc`, `msg`, `type`, etc.). The handler in `problem.py` maps each entry to `{"in": loc[0], "field": ".".join(loc[1:]), "detail": msg}` and returns `422 application/problem+json` with `type: https://example.com/problems/validation-error`.
 - **Why `errors` is an extension:** RFC 9457 defines five standard members (`type`, `title`, `status`, `detail`, `instance`) and explicitly permits custom extension members (`**extra` in `problem()`), so `errors` delivers all per-field validation issues in one response without breaking the Problem Details contract (`try_errors.py` prints `5 of 5 as expected` with `validation-error`).
+
+### Task 2. The `createStudent` mutation: one rule for REST and GraphQL
+
+- **Why the rule lives in `services.py`:** Checking `len(name.strip()) < 2` in `services.py` (`ServiceError("INVALID_NAME", ...)`) rejects whitespace-only names like `"  "` consistently across both REST (`POST /students` -> `422`, `type: .../invalid-name`) and GraphQL (`createStudent` -> `userErrors[0].code = "INVALID_NAME"`).
+- **What is needed when adding a new error code:** GraphQL reads `err.code` and `err.message` directly from `ServiceError`, whereas REST looks up `exc.code` in `PROBLEMS` in `problem.py`. Forgetting to add a new `ServiceError` code to `PROBLEMS` leaves GraphQL working (`userErrors`) while REST crashes with `500 Internal Server Error` (`KeyError: 'INVALID_NAME'`).
