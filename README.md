@@ -171,3 +171,13 @@ The "My courses" screen of student 2; numbers from `measure.py`, starting data.
 
 - **Why the rule lives in `services.py`:** Checking `len(name.strip()) < 2` in `services.py` (`ServiceError("INVALID_NAME", ...)`) rejects whitespace-only names like `"  "` consistently across both REST (`POST /students` -> `422`, `type: .../invalid-name`) and GraphQL (`createStudent` -> `userErrors[0].code = "INVALID_NAME"`).
 - **What is needed when adding a new error code:** GraphQL reads `err.code` and `err.message` directly from `ServiceError`, whereas REST looks up `exc.code` in `PROBLEMS` in `problem.py`. Forgetting to add a new `ServiceError` code to `PROBLEMS` leaves GraphQL working (`userErrors`) while REST crashes with `500 Internal Server Error` (`KeyError: 'INVALID_NAME'`).
+
+### Task 3. A blocking resolver: four requests at once
+
+- **Observed timings (4 concurrent requests, each `SELECT pg_sleep(0.5)`):**
+  - `REST, def route`: `0.56 s`
+  - `GraphQL, sync resolver`: `2.05 s`
+  - `GraphQL, async + run_in_threadpool`: `0.52 s`
+- **Why `def` REST doesn't block while sync GraphQL resolver does:** FastAPI automatically dispatches plain `def` REST endpoints to an AnyIO worker threadpool, so all 4 database waits run in parallel (`~0.56 s`). Strawberry invokes synchronous `def` resolvers directly on the asyncio event-loop thread, serializing the 4 synchronous `db.execute(...)` calls (`4 × 0.5 s ≈ 2.05 s`).
+- **Where the difference is in `blocking_app.py`:** In `slow_sync` (`return pause(info.context.db)` on the event loop) vs `slow_threadpool` (`return await run_in_threadpool(pause, info.context.db)`, which offloads blocking I/O to a worker thread just like FastAPI does for `def` routes).
+- **Why it is acceptable here and when it becomes dangerous:** Our catalog SQL queries take a few milliseconds, so brief event-loop blocking goes unnoticed; under heavy load or slow queries (dozens/hundreds of ms, external HTTP calls, locks), a sync resolver freezes the whole server for all concurrent clients (and switching to `AsyncSession` or careful `run_in_threadpool` without sharing one sync `Session` across concurrent fields is needed).
