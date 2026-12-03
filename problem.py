@@ -3,6 +3,7 @@
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -67,4 +68,23 @@ def install(app: FastAPI) -> None:
             title=title,
             detail=detail,
             headers=exc.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def on_validation_error(request: Request, exc: RequestValidationError):
+        errors = [
+            {
+                "in": err["loc"][0],
+                "field": ".".join(str(part) for part in err["loc"][1:]),
+                "detail": err["msg"],
+            }
+            for err in exc.errors()
+        ]
+        return problem(
+            request,
+            422,
+            "Validation failed",
+            f"{len(errors)} invalid value(s) in the request",
+            type=BASE + "validation-error",
+            errors=errors,
         )

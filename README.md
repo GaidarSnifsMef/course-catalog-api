@@ -159,3 +159,10 @@ The "My courses" screen of student 2; numbers from `measure.py`, starting data.
   A `DataLoader` caches loaded objects by key in memory; sharing one instance across requests would leak stale or other users' data and miss concurrent database updates, so creating them inside `Context(db)` binds their lifetime to one HTTP request. Inside `batch_loader`, PostgreSQL does not guarantee `WHERE ... IN (...)` returns rows in the order of `keys`, so grouping rows by `getattr(row, column.key)` and indexing `[groups[key]... for key in keys]` prevents silent row-to-key mismatches (Experiment 5).
 - **Why protection is two-layered (`check_limit` / `parse_id` + `MaskErrors`):**
   Explicit checks (`check_limit`, `parse_id`) raise `GraphQLError` with actionable messages (`limit must be between 1 and 100`, `Invalid ID: 'abc'`) so legitimate clients know how to fix bad inputs. `MaskErrors` catches everything unexpected (like `NumericValueOutOfRange` on a 20-digit bigint or internal bugs) and replaces it with `"Unexpected error."`, preventing SQL queries, table names, and parameter values from leaking to clients while keeping the full traceback in server logs.
+
+## Bonus
+
+### Task 1. Validation errors as Problem Details
+
+- **Where the handler gets the errors:** FastAPI raises `RequestValidationError`, whose `exc.errors()` returns Pydantic's list of validation error dicts (`loc`, `msg`, `type`, etc.). The handler in `problem.py` maps each entry to `{"in": loc[0], "field": ".".join(loc[1:]), "detail": msg}` and returns `422 application/problem+json` with `type: https://example.com/problems/validation-error`.
+- **Why `errors` is an extension:** RFC 9457 defines five standard members (`type`, `title`, `status`, `detail`, `instance`) and explicitly permits custom extension members (`**extra` in `problem()`), so `errors` delivers all per-field validation issues in one response without breaking the Problem Details contract (`try_errors.py` prints `5 of 5 as expected` with `validation-error`).
